@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'students_screen.dart';
 import 'fees_screen.dart';
+import 'student_form_screen.dart';
+
 
 void main() {
   runApp(const JenasClassesApp());
@@ -162,7 +164,45 @@ class _MainDashboardState extends State<MainDashboard> {
                    ),
                  ),
                ),  
-                ],
+                InkWell(
+                 onTap: () async {
+                   final enrolled = await Navigator.push(
+                     context,
+                     MaterialPageRoute(
+                       builder: (context) => StudentFormScreen(),
+                     ),
+                   );
+                   if (enrolled == true) {
+                     fetchStudentCount();
+                   }
+                 },
+                 child: Container(
+                   decoration: BoxDecoration(
+                     color: Colors.green[700],
+                     borderRadius: BorderRadius.circular(16),
+                   ),
+                   child: const Column(
+                     mainAxisAlignment: MainAxisAlignment.center,
+                     children: [
+                       Icon(Icons.person_add, color: Colors.white, size: 40),
+                       SizedBox(height: 8),
+                       Text(
+                         'Enroll',
+                         style: TextStyle(
+                           color: Colors.white,
+                           fontSize: 24,
+                           fontWeight: FontWeight.bold,
+                         ),
+                       ),
+                       Text(
+                         'New Student',
+                         style: TextStyle(color: Colors.white70, fontSize: 15),
+                       ),
+                     ],
+                   ),
+                 ),
+               ),
+               ],
               ),
             ),
 
@@ -243,6 +283,7 @@ class _MainDashboardState extends State<MainDashboard> {
                                 ),
                               ),
                             );
+                          
                           },
                         ),
                       ),
