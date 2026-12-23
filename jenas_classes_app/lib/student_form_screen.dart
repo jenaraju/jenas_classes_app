@@ -26,12 +26,14 @@ class _StudentFormScreenState extends State<StudentFormScreen> {
   late TextEditingController academicYearController;
 
   String selectedStandard = '1';
+  String selectedBatch = 'Morning';
   String selectedRelation = 'MOTHER';
   String selectedStatus = 'Active';
 
   final List<String> standards = [
     'JR KG', 'SR KG', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'
   ];
+  final List<String> batches = ['Morning', 'Afternoon', 'Evening'];
   final List<String> relations = ['MOTHER', 'FATHER', 'GUARDIAN', 'PARENT'];
   final List<String> statuses = ['Active', 'Inactive'];
 
@@ -63,7 +65,10 @@ class _StudentFormScreenState extends State<StudentFormScreen> {
       if (statuses.contains(s['status'])) {
         selectedStatus = s['status'];
       }
-    }
+      if (batches.contains(s['batch_time'])) {
+  selectedBatch = s['batch_time'];
+      }
+    } 
   }
 
   Future<void> pickDate(TextEditingController controller) async {
@@ -94,6 +99,7 @@ class _StudentFormScreenState extends State<StudentFormScreen> {
     final bodyData = jsonEncode({
       'student_name': nameController.text.trim().toUpperCase(),
       'student_standard': selectedStandard,
+      'batch_time': selectedBatch,
       'school_name': schoolController.text.trim().toUpperCase(),
       'academic_year': academicYearController.text.trim(),
       'admission_date': admissionDateController.text.trim(),
@@ -184,6 +190,16 @@ class _StudentFormScreenState extends State<StudentFormScreen> {
                           onChanged: (v) => setState(() => selectedStandard = v!),
                         ),
                       ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                        value: selectedBatch,
+                        decoration: const InputDecoration(labelText: 'Batch *', border: OutlineInputBorder()),
+                        items: batches.map((b) => DropdownMenuItem(value: b, child: Text(b))).toList(),
+                        onChanged: (v) => setState(() => selectedBatch = v!),
+                        ),
+                        ),
+
                       const SizedBox(width: 12),
                       Expanded(
                         child: TextFormField(
@@ -280,12 +296,20 @@ const SizedBox(height: 12),
 Row(
 children: [
 Expanded(
-child: TextFormField(
-controller: mobileController,
-keyboardType: TextInputType.phone,
-decoration: const InputDecoration(labelText: 'Guardian Mobile', border: OutlineInputBorder()),
-),
-),
+  child: TextFormField(
+  controller: mobileController,
+  keyboardType: TextInputType.phone,
+  decoration: const InputDecoration(
+  labelText: 'Guardian Mobile *',
+  border: OutlineInputBorder(),
+  ),
+  validator: (v) {
+  if (v == null || v.trim().isEmpty) return 'Mobile number is required';
+  if (v.trim().length < 10) return 'Enter a valid 10-digit number';
+  return null;
+     },
+    ),
+  ),
 const SizedBox(width: 12),
 Expanded(
 child: TextFormField(

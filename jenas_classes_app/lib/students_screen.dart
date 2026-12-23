@@ -155,7 +155,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
             ),
           ],
         );
-      },
+            },
     );
   }
   void filterSearch(String query) {
@@ -220,6 +220,9 @@ class _StudentsScreenState extends State<StudentsScreen> {
     final feeController = TextEditingController(text: (student['monthly_fee'] ?? '').toString());
     final guardianController = TextEditingController(text: (student['guardian_name'] ?? '').toString());
     final mobileController = TextEditingController(text: (student['guardian_mobile'] ?? '').toString());
+    String selectedBatch = ['Morning', 'Afternoon', 'Evening'].contains(student['batch_time'])
+    ? student['batch_time']
+    : 'Morning';
     showDialog(
       context: context,
       builder: (context) {
@@ -240,6 +243,14 @@ class _StudentsScreenState extends State<StudentsScreen> {
                 TextField(
                   controller: stdController,
                   decoration: const InputDecoration(labelText: 'Standard'),
+                ),
+                DropdownButtonFormField<String>(
+                  value: selectedBatch,
+                  decoration: const InputDecoration(labelText: 'Batch Time'),
+                  items: ['Morning', 'Afternoon', 'Evening']
+                      .map((b) => DropdownMenuItem(value: b, child: Text(b)))
+                      .toList(),
+                  onChanged: (v) => selectedBatch = v!,
                 ),
                 TextField(
                   controller: feeController,

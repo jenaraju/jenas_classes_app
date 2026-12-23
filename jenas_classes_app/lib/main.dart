@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'students_screen.dart';
 import 'fees_screen.dart';
 import 'student_form_screen.dart';
+import 'attendance_screen.dart';
 
 
 void main() {
@@ -196,6 +197,41 @@ class _MainDashboardState extends State<MainDashboard> {
                        ),
                        Text(
                          'New Student',
+                         style: TextStyle(color: Colors.white70, fontSize: 15),
+                       ),
+                     ],
+                   ),
+                 ),
+               ),
+                  InkWell(
+                 onTap: () {
+                   Navigator.push(
+                     context,
+                     MaterialPageRoute(
+                       builder: (context) => AttendanceScreen(),
+                     ),
+                   );
+                 },
+                 child: Container(
+                   decoration: BoxDecoration(
+                     color: Colors.purple,
+                     borderRadius: BorderRadius.circular(16),
+                   ),
+                   child: const Column(
+                     mainAxisAlignment: MainAxisAlignment.center,
+                     children: [
+                       Icon(Icons.fact_check, color: Colors.white, size: 40),
+                       SizedBox(height: 8),
+                       Text(
+                         'Attendance',
+                         style: TextStyle(
+                           color: Colors.white,
+                           fontSize: 22,
+                           fontWeight: FontWeight.bold,
+                         ),
+                       ),
+                       Text(
+                         'Daily Roll Call',
                          style: TextStyle(color: Colors.white70, fontSize: 15),
                        ),
                      ],
