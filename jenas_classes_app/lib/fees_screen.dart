@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 class FeesScreen extends StatefulWidget {
   const FeesScreen({super.key});
@@ -457,28 +458,31 @@ trailing: Row(
 mainAxisSize: MainAxisSize.min,
 children: [
 if (!isPaid) ...[
-IconButton(
-icon: Icon(
-Icons.chat,
-color: alreadySent ? Colors.grey : Colors.green,
-),
-tooltip: alreadySent
-? 'WhatsApp Sent (Tap to resend)'
-: 'Send WhatsApp Reminder',
-onPressed: () => sendWhatsAppReminder(fee),
-),
-IconButton(
-icon: Icon(
-Icons.sms,
-color: alreadySent ? Colors.grey : Colors.blue,
-),
-tooltip: alreadySent
-? 'SMS Sent (Tap to resend)'
-: 'Send SMS Reminder',
-onPressed: () => sendSmsReminder(fee),
-),
-],
-Chip(
+                             IconButton(
+                               icon: FaIcon(
+                                 FontAwesomeIcons.whatsapp,
+                                 color: alreadySent
+                                     ? Colors.grey
+                                     : const Color(0xFF25D366),
+                                 size: 24,
+                               ),
+                               tooltip: alreadySent
+                                   ? 'WhatsApp Sent (Tap to resend)'
+                                   : 'Send WhatsApp Reminder',
+                               onPressed: () => sendWhatsAppReminder(fee),
+                             ),                             const SizedBox(width: 6),
+                             IconButton(
+                               icon: Icon(
+                                 Icons.sms,
+                                 color: alreadySent ? Colors.grey : Colors.blue,
+                               ),
+                               tooltip: alreadySent
+                                   ? 'SMS Sent (Tap to resend)'
+                                   : 'Send SMS Reminder',
+                               onPressed: () => sendSmsReminder(fee),
+                             ),
+                           ],
+                           Chip(
 label: Text(
 fee['monthly_status'] ?? '',
 style: TextStyle(
