@@ -47,10 +47,11 @@ class _LoginScreenState extends State<LoginScreen> {
           Navigator.pushReplacement(
             context,
             MaterialPageRoute(
-           builder: (context) => const MainDashboard(),
+          builder: (context) => MainDashboard( // ✅ Opened here...
             userName: match.first['admin_name'] ?? 'Admin',
             userRole: match.first['role'] ?? 'Admin',
-            ),
+              ), // ✅ ...and closed here!
+              ),
           );
           return;
         }
