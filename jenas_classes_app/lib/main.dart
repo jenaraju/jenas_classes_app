@@ -5,6 +5,7 @@ import 'students_screen.dart';
 import 'fees_screen.dart';
 import 'student_form_screen.dart';
 import 'attendance_screen.dart';
+import 'login_screen.dart';
 
 
 void main() {
@@ -20,13 +21,20 @@ class JenasClassesApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: "Jena's Classes",
       theme: ThemeData(primarySwatch: Colors.indigo),
-      home: const MainDashboard(),
+      home: const LoginScreen(),
     );
   }
 }
 
 class MainDashboard extends StatefulWidget {
-  const MainDashboard({super.key});
+  final String userName;
+  final String userRole;
+
+  const MainDashboard({
+    super.key,
+    this.userName = 'Admin',
+    this.userRole = 'Admin',
+  });
 
   @override
   State<MainDashboard> createState() => _MainDashboardState();
@@ -77,18 +85,26 @@ class _MainDashboardState extends State<MainDashboard> {
   ..sort((a, b) => getStandardRank(a).compareTo(getStandardRank(b)));
 
     return Scaffold(
+      
       appBar: AppBar(
-        title: const Text("Jena's Classes Dashboard"),
-        backgroundColor: Colors.indigo,
-        foregroundColor: Colors.white,
-      ),
+      title: Text("Jena's Classes — ${widget.userName} (${widget.userRole})"),
+     backgroundColor: Colors.indigo,
+     foregroundColor: Colors.white,
+     actions: [
+       IconButton(
+         icon: const Icon(Icons.logout),
+         tooltip: 'Logout',
+         onPressed: () {
+           Navigator.pushReplacement(
+             context,
+             MaterialPageRoute(builder: (context) => const LoginScreen()),
+           );
+         },
+        ),
+     ],
+    ),
       body: Padding(
         padding: const EdgeInsets.all(16.0),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // LEFT SIDE: Main Dashboard Cards
-            Expanded(
               child: GridView.extent(
                 maxCrossAxisExtent: 180,
                 crossAxisSpacing: 16,
@@ -242,95 +258,6 @@ class _MainDashboardState extends State<MainDashboard> {
               ),
             ),
 
-            const SizedBox(width: 16),
-
-            // RIGHT SIDE: Vertical One-Liner Block for Standards
-            SizedBox(
-              width: 230,
-              child: Card(
-                elevation: 2,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(12.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Standard-Wise',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.indigo,
-                        ),
-                      ),
-                      const Divider(),
-                      Expanded(
-                        child: ListView.builder(
-                          itemCount: standardList.length,
-                          itemBuilder: (context, index) {
-                            final std = standardList[index];
-                            return InkWell(
-                              onTap: () async {
-                                await Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (context) =>
-                                        StudentsScreen(filterStandard: std),
-                                  ),
-                                );
-                                fetchStudentCount();
-                              },
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 8.0,
-                                  horizontal: 4.0,
-                                ),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      'Std $std',
-                                      style: const TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.teal,
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      child: Text(
-                                        standardCounts[std].toString(),
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  ); // Scaffold
   }
 }
