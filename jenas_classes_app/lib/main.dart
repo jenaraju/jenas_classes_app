@@ -1,12 +1,15 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'students_screen.dart';
 import 'fees_screen.dart';
 import 'student_form_screen.dart';
 import 'attendance_screen.dart';
 import 'login_screen.dart';
-
+import 'teacher_attendance_screen.dart';
+import 'teacher_attendance_calendar_screen.dart';
+import 'notice_board_screen.dart';
 
 void main() {
   runApp(const JenasClassesApp());
@@ -43,11 +46,13 @@ class MainDashboard extends StatefulWidget {
 class _MainDashboardState extends State<MainDashboard> {
   String studentCount = '...';
   Map<String, int> standardCounts = {};
+  Map<String, dynamic>? activeNotice;
 
   @override
   void initState() {
     super.initState();
     fetchStudentCount();
+    checkActiveNotices();
   }
 
   Future<void> fetchStudentCount() async {
@@ -73,191 +78,544 @@ class _MainDashboardState extends State<MainDashboard> {
       });
     }
   }
-     int getStandardRank(String std) {
+
+  Future<void> checkActiveNotices() async {
+    try {
+      final res = await http
+          .get(Uri.parse('http://localhost:8000/api/notification-logs/'));
+      if (res.statusCode != 200) return;
+
+      final List allLogs = jsonDecode(res.body);
+      final String todayStr = DateTime.now().toString().split(' ')[0];
+
+      final activeList = allLogs.where((n) {
+        if ((n['channel'] ?? '').toString() != 'In-App') return false;
+        if ((n['delivery_status'] ?? '').toString() != 'Active') return false;
+
+        final String msg = (n['message'] ?? '').toString();
+        if (msg.startsWith('[') && msg.contains(']')) {
+          final datePart = msg.substring(1, msg.indexOf(']'));
+          if (datePart.compareTo(todayStr) < 0) {
+            return false; // Auto-expired past date
+          }
+        }
+        return true;
+      }).toList();
+
+      if (activeList.isEmpty) {
+        if (mounted) setState(() => activeNotice = null);
+        return;
+      }
+
+      final latest = Map<String, dynamic>.from(activeList.last);
+      final int nid = latest['notification_id'];
+      final String readerTag = '${widget.userRole}_${widget.userName}';
+
+      final alreadyRead = allLogs.any((r) =>
+          (r['channel'] ?? '').toString() == 'In-App-Read' &&
+          (r['notification_type'] ?? '').toString() == 'READ_$nid' &&
+          (r['recipient_number'] ?? '').toString() == readerTag);
+
+      if (mounted) {
+        setState(() => activeNotice = latest);
+        if (!alreadyRead) {
+          SystemSound.play(SystemSoundType.alert);
+          _showUnreadNoticePopup(latest, nid, readerTag);
+        }
+      }
+    } catch (e) {
+      debugPrint('Notice check error: $e');
+    }
+  }
+
+  Future<void> _showUnreadNoticePopup(
+      Map<String, dynamic> notice, int nid, String readerTag) async {
+    final String typeKey =
+        (notice['notification_type'] ?? 'FESTIVAL').toString();
+    final theme = getThemeByKey(typeKey);
+    final String rawMsg = (notice['message'] ?? '').toString();
+    final String cleanMsg = rawMsg.split('||IMG:').first.trim();
+    final String imgUrl = rawMsg.contains('||IMG:')
+        ? rawMsg.split('||IMG:').last.trim()
+        : theme.imageUrl;
+
+    await showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        contentPadding: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ClipRRect(
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(16)),
+                child: Image.network(
+                  imgUrl,
+                  height: 150,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (c, e, s) => Container(
+                    height: 150,
+                    color: theme.color.shade700,
+                    child: Center(
+                      child: Icon(theme.icon, color: Colors.white, size: 54),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.notifications_active,
+                            color: theme.color.shade700),
+                        const SizedBox(width: 8),
+                        Text(
+                          theme.label.toUpperCase(),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: theme.color.shade800,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      cleanMsg,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          fontSize: 14.5, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 18),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        icon: const Icon(Icons.check_circle),
+                        label: const Text('OK, Got It'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: theme.color.shade700,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        onPressed: () async {
+                          await http.post(
+                            Uri.parse(
+                                'http://localhost:8000/api/notification-logs/'),
+                            headers: {'Content-Type': 'application/json'},
+                            body: jsonEncode({
+                              'notification_type': 'READ_$nid',
+                              'channel': 'In-App-Read',
+                              'recipient_number': readerTag,
+                              'message': 'Read by ${widget.userName}',
+                              'delivery_status': 'Read',
+                            }),
+                          );
+                          if (ctx.mounted) Navigator.pop(ctx);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  int getStandardRank(String std) {
     final s = std.toUpperCase().trim();
     if (s == 'JR KG') return -2;
     if (s == 'SR KG') return -1;
     return int.tryParse(s) ?? 99;
   }
+
   @override
   Widget build(BuildContext context) {
-    final standardList = standardCounts.keys.toList()
-  ..sort((a, b) => getStandardRank(a).compareTo(getStandardRank(b)));
+    final bool isTeacher = widget.userRole.trim().toLowerCase() == 'teacher';
 
     return Scaffold(
-      
       appBar: AppBar(
-      title: Text("Jena's Classes — ${widget.userName} (${widget.userRole})"),
-     backgroundColor: Colors.indigo,
-     foregroundColor: Colors.white,
-     actions: [
-       IconButton(
-         icon: const Icon(Icons.logout),
-         tooltip: 'Logout',
-         onPressed: () {
-           Navigator.pushReplacement(
-             context,
-             MaterialPageRoute(builder: (context) => const LoginScreen()),
-           );
-         },
-        ),
-     ],
-    ),
+        title: Text("Jena's Classes — ${widget.userName} (${widget.userRole})"),
+        backgroundColor: Colors.indigo,
+        foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.logout),
+            tooltip: 'Logout',
+            onPressed: () {
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(builder: (context) => const LoginScreen()),
+              );
+            },
+          ),
+        ],
+      ),
       body: Padding(
         padding: const EdgeInsets.all(16.0),
-              child: GridView.extent(
-                maxCrossAxisExtent: 180,
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                children: [
-                  InkWell(
-                    onTap: () async {
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const StudentsScreen(),
-                        ),
-                      );
-                      fetchStudentCount();
-                    },
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.indigo,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.people, color: Colors.white, size: 40),
-                          const SizedBox(height: 8),
-                          Text(
-                            studentCount,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 28,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const Text(
-                            'Students',
-                            style: TextStyle(color: Colors.white70, fontSize: 16),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                InkWell(
-                 onTap: () {
-                   Navigator.push(
-                     context,
-                     MaterialPageRoute(
-                       builder: (context) => const FeesScreen(),
-                     ),
-                   );
-                 },
-                 child: Container(
-                   decoration: BoxDecoration(
-                     color: Colors.deepOrange,
-                     borderRadius: BorderRadius.circular(16),
-                   ),
-                   child: const Column(
-                     mainAxisAlignment: MainAxisAlignment.center,
-                     children: [
-                       Icon(Icons.currency_rupee, color: Colors.white, size: 40),
-                       SizedBox(height: 8),
-                       Text(
-                         'Fees',
-                         style: TextStyle(
-                           color: Colors.white,
-                           fontSize: 24,
-                           fontWeight: FontWeight.bold,
-                         ),
-                       ),
-                       Text(
-                         'Report & Dues',
-                         style: TextStyle(color: Colors.white70, fontSize: 15),
-                       ),
-                     ],
-                   ),
-                 ),
-               ),  
-                InkWell(
-                 onTap: () async {
-                   final enrolled = await Navigator.push(
-                     context,
-                     MaterialPageRoute(
-                       builder: (context) => StudentFormScreen(),
-                     ),
-                   );
-                   if (enrolled == true) {
-                     fetchStudentCount();
-                   }
-                 },
-                 child: Container(
-                   decoration: BoxDecoration(
-                     color: Colors.green[700],
-                     borderRadius: BorderRadius.circular(16),
-                   ),
-                   child: const Column(
-                     mainAxisAlignment: MainAxisAlignment.center,
-                     children: [
-                       Icon(Icons.person_add, color: Colors.white, size: 40),
-                       SizedBox(height: 8),
-                       Text(
-                         'Enroll',
-                         style: TextStyle(
-                           color: Colors.white,
-                           fontSize: 24,
-                           fontWeight: FontWeight.bold,
-                         ),
-                       ),
-                       Text(
-                         'New Student',
-                         style: TextStyle(color: Colors.white70, fontSize: 15),
-                       ),
-                     ],
-                   ),
-                 ),
-               ),
-                  InkWell(
-                 onTap: () {
-                   Navigator.push(
-                     context,
-                     MaterialPageRoute(
-                       builder: (context) => AttendanceScreen(),
-                     ),
-                   );
-                 },
-                 child: Container(
-                   decoration: BoxDecoration(
-                     color: Colors.purple,
-                     borderRadius: BorderRadius.circular(16),
-                   ),
-                   child: const Column(
-                     mainAxisAlignment: MainAxisAlignment.center,
-                     children: [
-                       Icon(Icons.fact_check, color: Colors.white, size: 40),
-                       SizedBox(height: 8),
-                       Text(
-                         'Attendance',
-                         style: TextStyle(
-                           color: Colors.white,
-                           fontSize: 22,
-                           fontWeight: FontWeight.bold,
-                         ),
-                       ),
-                       Text(
-                         'Daily Roll Call',
-                         style: TextStyle(color: Colors.white70, fontSize: 15),
-                       ),
-                     ],
-                   ),
-                 ),
-               ),
-               ],
-              ),
-            ),
-
-  ); // Scaffold
-  }
+        child: Column(
+          children: [
+            if (activeNotice != null)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 14),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade100,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.amber.shade700, width: 1.5),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.campaign,
+                        color: Colors.amber.shade900, size: 28),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        (activeNotice!['message'] ?? '')
+                            .toString()
+                            .split('||IMG:')
+                            .first
+                            .trim(),
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13.5,
+color: Colors.amber.shade900,
+),
+),
+),
+if (!isTeacher)
+TextButton(
+onPressed: () async {
+await Navigator.push(
+context,
+MaterialPageRoute(
+builder: (ctx) => const NoticeBoardScreen(),
+),
+);
+checkActiveNotices();
+},
+child: const Text('Manage'),
+),
+],
+),
+),
+Expanded(
+child: GridView.extent(
+maxCrossAxisExtent: 180,
+crossAxisSpacing: 16,
+mainAxisSpacing: 16,
+children: [
+InkWell(
+onTap: () async {
+await Navigator.push(
+context,
+MaterialPageRoute(
+builder: (context) => const StudentsScreen(),
+),
+);
+fetchStudentCount();
+},
+child: Container(
+decoration: BoxDecoration(
+color: Colors.indigo,
+borderRadius: BorderRadius.circular(16),
+),
+child: Column(
+mainAxisAlignment: MainAxisAlignment.center,
+children: [
+const Icon(Icons.people,
+color: Colors.white, size: 40),
+const SizedBox(height: 8),
+Text(
+studentCount,
+style: const TextStyle(
+color: Colors.white,
+fontSize: 28,
+fontWeight: FontWeight.bold,
+),
+),
+const Text(
+'Students',
+style:
+TextStyle(color: Colors.white70, fontSize: 16),
+),
+],
+),
+),
+),
+if (!isTeacher)
+InkWell(
+onTap: () {
+Navigator.push(
+context,
+MaterialPageRoute(
+builder: (context) => const FeesScreen(),
+),
+);
+},
+child: Container(
+decoration: BoxDecoration(
+color: Colors.deepOrange,
+borderRadius: BorderRadius.circular(16),
+),
+child: const Column(
+mainAxisAlignment: MainAxisAlignment.center,
+children: [
+Icon(Icons.currency_rupee,
+color: Colors.white, size: 40),
+SizedBox(height: 8),
+Text(
+'Fees',
+style: TextStyle(
+color: Colors.white,
+fontSize: 24,
+fontWeight: FontWeight.bold,
+),
+),
+Text(
+'Report & Dues',
+style: TextStyle(
+color: Colors.white70, fontSize: 15),
+),
+],
+),
+),
+),
+if (!isTeacher)
+InkWell(
+onTap: () async {
+final enrolled = await Navigator.push(
+context,
+MaterialPageRoute(
+builder: (context) => StudentFormScreen(),
+),
+);
+if (enrolled == true) {
+fetchStudentCount();
+}
+},
+child: Container(
+decoration: BoxDecoration(
+color: Colors.green[700],
+borderRadius: BorderRadius.circular(16),
+),
+child: const Column(
+mainAxisAlignment: MainAxisAlignment.center,
+children: [
+Icon(Icons.person_add,
+color: Colors.white, size: 40),
+SizedBox(height: 8),
+Text(
+'Enroll',
+style: TextStyle(
+color: Colors.white,
+fontSize: 24,
+fontWeight: FontWeight.bold,
+),
+),
+Text(
+'New Student',
+style: TextStyle(
+color: Colors.white70, fontSize: 15),
+),
+],
+),
+),
+),
+InkWell(
+onTap: () {
+Navigator.push(
+context,
+MaterialPageRoute(
+builder: (context) => const AttendanceScreen(),
+),
+);
+},
+child: Container(
+decoration: BoxDecoration(
+color: Colors.purple,
+borderRadius: BorderRadius.circular(16),
+),
+child: const Column(
+mainAxisAlignment: MainAxisAlignment.center,
+children: [
+Icon(Icons.fact_check,
+color: Colors.white, size: 40),
+SizedBox(height: 8),
+Text(
+'Attendance',
+style: TextStyle(
+color: Colors.white,
+fontSize: 22,
+fontWeight: FontWeight.bold,
+),
+),
+Text(
+'Daily Roll Call',
+style:
+TextStyle(color: Colors.white70, fontSize: 15),
+),
+],
+),
+),
+),
+if (!isTeacher)
+InkWell(
+onTap: () {
+Navigator.push(
+context,
+MaterialPageRoute(
+builder: (context) =>
+const TeacherAttendanceScreen(),
+),
+);
+},
+child: Container(
+decoration: BoxDecoration(
+color: Colors.teal.shade700,
+borderRadius: BorderRadius.circular(16),
+),
+child: const Column(
+mainAxisAlignment: MainAxisAlignment.center,
+children: [
+Icon(Icons.badge, color: Colors.white, size: 40),
+SizedBox(height: 8),
+Text(
+'Teachers',
+textAlign: TextAlign.center,
+style: TextStyle(
+color: Colors.white,
+fontSize: 22,
+fontWeight: FontWeight.bold,
+),
+),
+Text(
+'Attendance & Tray',
+textAlign: TextAlign.center,
+style: TextStyle(
+color: Colors.white70, fontSize: 14),
+),
+],
+),
+),
+),
+if (!isTeacher)
+InkWell(
+onTap: () async {
+await Navigator.push(
+context,
+MaterialPageRoute(
+builder: (context) => const NoticeBoardScreen(),
+),
+);
+checkActiveNotices();
+},
+child: Container(
+decoration: BoxDecoration(
+color: Colors.amber.shade800,
+borderRadius: BorderRadius.circular(16),
+),
+child: const Column(
+mainAxisAlignment: MainAxisAlignment.center,
+children: [
+Icon(Icons.campaign, color: Colors.white, size: 40),
+SizedBox(height: 8),
+Text(
+'Notice Board',
+textAlign: TextAlign.center,
+style: TextStyle(
+color: Colors.white,
+fontSize: 21,
+fontWeight: FontWeight.bold,
+),
+),
+Text(
+'Holidays & Alerts',
+textAlign: TextAlign.center,
+style: TextStyle(
+color: Colors.white70, fontSize: 14),
+),
+],
+),
+),
+),
+if (isTeacher)
+InkWell(
+onTap: () async {
+final res = await http.get(
+Uri.parse('http://localhost:8000/api/admin-users/'),
+);
+if (res.statusCode == 200 && mounted) {
+final List users = jsonDecode(res.body);
+final me = users.firstWhere(
+(u) =>
+(u['admin_name'] ?? '')
+.toString()
+.toUpperCase() ==
+widget.userName.toUpperCase(),
+orElse: () => null,
+);
+if (me != null && mounted) {
+Navigator.push(
+context,
+MaterialPageRoute(
+builder: (ctx) =>
+TeacherAttendanceCalendarScreen(
+teacher: Map<String, dynamic>.from(me),
+),
+),
+);
+}
+}
+},
+child: Container(
+decoration: BoxDecoration(
+color: Colors.teal.shade700,
+borderRadius: BorderRadius.circular(16),
+),
+child: const Column(
+mainAxisAlignment: MainAxisAlignment.center,
+children: [
+Icon(Icons.event_available,
+color: Colors.white, size: 40),
+SizedBox(height: 8),
+Text(
+'My Calendar',
+textAlign: TextAlign.center,
+style: TextStyle(
+color: Colors.white,
+fontSize: 22,
+fontWeight: FontWeight.bold,
+),
+),
+Text(
+'Leave & Duty Req',
+textAlign: TextAlign.center,
+style: TextStyle(
+color: Colors.white70, fontSize: 14),
+),
+],
+),
+),
+),
+],
+),
+),
+],
+),
+),
+);
+}
 }
