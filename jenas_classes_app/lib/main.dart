@@ -47,6 +47,8 @@ class _MainDashboardState extends State<MainDashboard> {
   String studentCount = '...';
   Map<String, int> standardCounts = {};
   Map<String, dynamic>? activeNotice;
+  List allActiveAnnouncements = [];
+  int bellBadgeCount = 0;
 
   @override
   void initState() {
@@ -95,32 +97,57 @@ class _MainDashboardState extends State<MainDashboard> {
         final String msg = (n['message'] ?? '').toString();
         if (msg.startsWith('[') && msg.contains(']')) {
           final datePart = msg.substring(1, msg.indexOf(']'));
-          if (datePart.compareTo(todayStr) < 0) {
-            return false; // Auto-expired past date
-          }
+          if (datePart.compareTo(todayStr) < 0) return false;
         }
         return true;
-      }).toList();
+      }).toList().reversed.toList();
 
-      if (activeList.isEmpty) {
-        if (mounted) setState(() => activeNotice = null);
-        return;
+      final String rawTag = '${widget.userRole[0]}_${widget.userName}';
+final String readerTag = rawTag.length > 14 ? rawTag.substring(0, 14) : rawTag;
+      int unread = 0;
+      Map<String, dynamic>? firstUnread;
+
+      for (var item in activeList) {
+        final int nid = item['notification_id'];
+        final alreadyRead = allLogs.any((r) =>
+            (r['channel'] ?? '').toString() == 'AppRead' &&
+            (r['notification_type'] ?? '').toString() == 'READ_$nid' &&
+            (r['recipient_number'] ?? '').toString() == readerTag);
+        if (!alreadyRead) {
+          unread++;
+          firstUnread ??= Map<String, dynamic>.from(item);
+        }
       }
 
-      final latest = Map<String, dynamic>.from(activeList.last);
-      final int nid = latest['notification_id'];
-      final String readerTag = '${widget.userRole}_${widget.userName}';
-
-      final alreadyRead = allLogs.any((r) =>
-          (r['channel'] ?? '').toString() == 'In-App-Read' &&
-          (r['notification_type'] ?? '').toString() == 'READ_$nid' &&
-          (r['recipient_number'] ?? '').toString() == readerTag);
+      if (widget.userRole.trim().toLowerCase() != 'teacher') {
+        final tAttRes = await http
+            .get(Uri.parse('http://localhost:8000/api/teacher-attendance/'));
+        if (tAttRes.statusCode == 200) {
+          final List tAtt = jsonDecode(tAttRes.body);
+          final pendingLeaves = tAtt
+              .where((a) => (a['attendance_status'] ?? '')
+                  .toString()
+                  .startsWith('Pending'))
+              .length;
+          unread += pendingLeaves;
+        }
+      }
 
       if (mounted) {
-        setState(() => activeNotice = latest);
-        if (!alreadyRead) {
+        setState(() {
+          allActiveAnnouncements = activeList;
+          activeNotice = activeList.isNotEmpty
+              ? Map<String, dynamic>.from(activeList.first)
+              : null;
+          bellBadgeCount = unread;
+        });
+        if (firstUnread != null) {
           SystemSound.play(SystemSoundType.alert);
-          _showUnreadNoticePopup(latest, nid, readerTag);
+          await _showUnreadNoticePopup(
+              firstUnread, firstUnread['notification_id'], readerTag);
+          if (mounted && bellBadgeCount > 0) {
+              setState(() => bellBadgeCount = bellBadgeCount - 1);
+            }
         }
       }
     } catch (e) {
@@ -128,6 +155,71 @@ class _MainDashboardState extends State<MainDashboard> {
     }
   }
 
+  void _openAnnouncementsDialog() {
+        final String rawTag = '${widget.userRole[0]}_${widget.userName}';
+    final String readerTag = rawTag.length > 14 ? rawTag.substring(0, 14) : rawTag;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.notifications_active, color: Colors.indigo),
+            SizedBox(width: 8),
+            Text('Class Announcements'),
+          ],
+        ),
+        content: SizedBox(
+          width: 440,
+          height: 360,
+          child: allActiveAnnouncements.isEmpty
+              ? const Center(child: Text('No active announcements right now.'))
+              : ListView.builder(
+                  itemCount: allActiveAnnouncements.length,
+                  itemBuilder: (c, idx) {
+                    final item = Map<String, dynamic>.from(
+                        allActiveAnnouncements[idx]);
+                    final String typeKey =
+                        (item['notification_type'] ?? 'FESTIVAL').toString();
+                    final theme = getThemeByKey(typeKey);
+                    final String cleanMsg = (item['message'] ?? '')
+                        .toString()
+                        .split('||IMG:')
+                        .first
+                        .trim();
+
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: theme.color.shade700,
+                          child:
+                              Icon(theme.icon, color: Colors.white, size: 18),
+                        ),
+                        title: Text(cleanMsg,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 13)),
+                        subtitle: Text(
+                            'Target: ${item['recipient_number'] ?? 'All Batches'}'),
+                        onTap: () async {
+                          Navigator.pop(ctx);
+                          await _showUnreadNoticePopup(
+                              item, item['notification_id'], readerTag);
+                          checkActiveNotices();
+                        },
+                      ),
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
   Future<void> _showUnreadNoticePopup(
       Map<String, dynamic> notice, int nid, String readerTag) async {
     final String typeKey =
@@ -206,20 +298,25 @@ class _MainDashboardState extends State<MainDashboard> {
                           padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
                         onPressed: () async {
+                        Navigator.of(ctx).pop();
+                        try {
                           await http.post(
                             Uri.parse(
                                 'http://localhost:8000/api/notification-logs/'),
                             headers: {'Content-Type': 'application/json'},
                             body: jsonEncode({
                               'notification_type': 'READ_$nid',
-                              'channel': 'In-App-Read',
+                              'channel': 'AppRead',
                               'recipient_number': readerTag,
                               'message': 'Read by ${widget.userName}',
                               'delivery_status': 'Read',
+                              'created_at': DateTime.now().toIso8601String(),
                             }),
                           );
-                          if (ctx.mounted) Navigator.pop(ctx);
-                        },
+                        } catch (e) {
+                          debugPrint('Read receipt error: $e');
+                        }
+                      },
                       ),
                     ),
                   ],
@@ -249,6 +346,36 @@ class _MainDashboardState extends State<MainDashboard> {
         backgroundColor: Colors.indigo,
         foregroundColor: Colors.white,
         actions: [
+              Stack(
+            alignment: Alignment.center,
+            children: [
+              IconButton(
+                icon: const Icon(Icons.notifications),
+                tooltip: 'Class Announcements & Alerts',
+                onPressed: _openAnnouncementsDialog,
+              ),
+              if (bellBadgeCount > 0)
+                Positioned(
+                  right: 6,
+                  top: 8,
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: const BoxDecoration(
+                      color: Colors.red,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Text(
+                      '$bellBadgeCount',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
           IconButton(
             icon: const Icon(Icons.logout),
             tooltip: 'Logout',
